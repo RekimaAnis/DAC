@@ -1,0 +1,4 @@
+ufw_default_policy: deny
+ssh_service_name: OpenSSH
+
+client_ip: "172.28.101.54"

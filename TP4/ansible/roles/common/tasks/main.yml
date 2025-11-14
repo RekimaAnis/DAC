@@ -1,0 +1,20 @@
+---
+- name: Maj système
+  ansible.builtin.apt:
+    update_cache: yes
+    upgrade: yes
+
+- name: Installer ufw
+  ansible.builtin.apt:
+    name: ufw
+    state: present
+
+- name: Autoriser SSH
+  community.general.ufw:
+    rule: allow
+    name: "{{ ssh_service_name }}"
+
+- name: Activer ufw
+  community.general.ufw:
+    state: enabled
+    policy: "{{ ufw_default_policy }}"

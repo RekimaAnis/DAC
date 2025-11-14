@@ -1,0 +1,5 @@
+proxy_mysql_port: 3306
+backend_mysql_port: 3306
+master_ip: "172.28.101.122"
+slave_ip: "172.28.101.54"
+

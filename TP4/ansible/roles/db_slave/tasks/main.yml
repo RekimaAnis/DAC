@@ -1,0 +1,149 @@
+---
+- name: Installer MySQL + PyMySQL
+  ansible.builtin.apt:
+    name:
+      - mysql-server
+      - python3-pymysql
+    state: present
+    update_cache: yes
+
+- name: Déployer mysqld.cnf depuis template
+  ansible.builtin.template:
+    src: mysqld.cnf.j2
+    dest: "{{ mysql_conf_file }}"
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart MySQL
+
+- name: Drop-in pour forcer server_id=2 sur le slave
+  ansible.builtin.copy:
+    dest: /etc/mysql/mysql.conf.d/zzz-server-id.cnf
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      [mysqld]
+      server_id = 2
+  notify: Restart MySQL
+
+- name: S'assurer que le service MySQL est démarré
+  ansible.builtin.service:
+    name: "{{ mysql_service_name }}"
+    state: started
+    enabled: yes
+
+- name: Ouvrir 3306 uniquement pour le proxy et slave
+  community.general.ufw:
+    rule: allow
+    port: "{{ mysql_port | string }}"
+    proto: tcp
+    src: "{{ hostvars[groups['proxy'][0]].ansible_host | default(groups['proxy'][0]) }}"
+
+# --- Initialisation root via init_file si nécessaire (sécurisé AppArmor) ---
+- name: Créer mysql-files dir
+  ansible.builtin.file:
+    path: /var/lib/mysql-files
+    state: directory
+    owner: mysql
+    group: mysql
+    mode: "0750"
+
+- name: Définir mdp root via init_file
+  ansible.builtin.copy:
+    dest: /var/lib/mysql-files/mysql-init.sql
+    owner: mysql
+    group: mysql
+    mode: "0600"
+    content: |
+      ALTER USER 'root'@'localhost'
+        IDENTIFIED WITH mysql_native_password BY '{{ mysql_root_password }}';
+      FLUSH PRIVILEGES;
+
+- name: Drop-in init_file config
+  ansible.builtin.copy:
+    dest: /etc/mysql/mysql.conf.d/zzz-initfile.cnf
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      [mysqld]
+      init_file=/var/lib/mysql-files/mysql-init.sql
+
+- name: Redémarrer MySQL (init_file exécuté)
+  ansible.builtin.service:
+    name: "{{ mysql_service_name }}"
+    state: restarted
+
+- name: Vérifier login root/mdp
+  ansible.builtin.shell: |
+    mysql -u root -p'{{ mysql_root_password }}' -NBe "SELECT 1;"
+  args: { executable: /bin/bash }
+  register: check_root
+  changed_when: false
+  failed_when: check_root.rc != 0
+
+- name: Nettoyer drop-in conf init_file
+  ansible.builtin.file:
+    path: /etc/mysql/mysql.conf.d/zzz-initfile.cnf
+    state: absent
+
+- name: Supprimer init_file SQL
+  ansible.builtin.file:
+    path: /var/lib/mysql-files/mysql-init.sql
+    state: absent
+
+- name: Redémarrer MySQL (mode normal)
+  ansible.builtin.service:
+    name: "{{ mysql_service_name }}"
+    state: restarted
+
+# --- Provision applicative via modules MySQL (idempotent) ---
+- name: Créer base applicative
+  community.mysql.mysql_db:
+    name: "{{ db_name }}"
+    state: present
+    login_user: root
+    login_password: "{{ mysql_root_password }}"
+    login_unix_socket: "{{ mysql_socket }}"
+
+# --- Réinitialiser et reconfigurer la réplication ---
+
+# 1) Toujours arrêter la réplication (IO + SQL) si elle tourne
+- name: Stopper la réplication (si active)
+  community.mysql.mysql_replication:
+    mode: stopreplica
+    login_user: root
+    login_password: "{{ mysql_root_password }}"
+    login_unix_socket: "{{ mysql_socket }}"
+  ignore_errors: true   # si pas encore configurée, ce n'est pas grave
+
+# 2) Reset complet de la config de réplication
+- name: Reset complet de la réplication (idempotent)
+  community.mysql.mysql_replication:
+    mode: resetreplicaall
+    login_user: root
+    login_password: "{{ mysql_root_password }}"
+    login_unix_socket: "{{ mysql_socket }}"
+  ignore_errors: true   # pareil, si rien à reset, on s'en fout
+
+# 3) Reconfigurer le master/source
+- name: Configurer la réplication vers le master
+  community.mysql.mysql_replication:
+    mode: changeprimary
+    primary_host: "{{ master_host }}"
+    primary_user: "{{ repl_user }}"
+    primary_password: "{{ repl_password }}"
+    primary_port: "{{ mysql_port }}"
+    login_user: root
+    login_password: "{{ mysql_root_password }}"
+    login_unix_socket: "{{ mysql_socket }}"
+
+# 4) Redémarrer la réplication
+- name: Démarrer la réplication
+  community.mysql.mysql_replication:
+    mode: startreplica
+    login_user: root
+    login_password: "{{ mysql_root_password }}"
+    login_unix_socket: "{{ mysql_socket }}"
+

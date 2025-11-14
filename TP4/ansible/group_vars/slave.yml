@@ -1,0 +1,12 @@
+mysql_root_password: "toor"
+mysql_bind_address: "0.0.0.0"
+mysql_port: 3306
+
+db_name: "appdb"
+app_user: "appuser"
+app_password: "App#2025!"
+
+repl_user: "repl"
+repl_password: "Repl#2025!"
+server_id: 2
+master_host: 172.28.101.122

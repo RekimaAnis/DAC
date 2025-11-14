@@ -1,0 +1,39 @@
+---
+- name: Installer HAProxy
+  ansible.builtin.apt:
+    name: haproxy
+    state: present
+    update_cache: yes
+
+- name: Autoriser 3306 depuis le client
+  community.general.ufw:
+    rule: allow
+    port: "3306"
+    proto: tcp
+    src: "{{ hostvars[groups['client'][0]].ansible_host | default(groups['client'][0]) }}"
+
+- name: Configurer HAProxy pour MySQL
+  ansible.builtin.copy:
+    dest: /etc/haproxy/haproxy.cfg
+    mode: "0644"
+    content: |
+      global
+        maxconn 4096
+
+      defaults
+        log global
+        mode tcp
+        timeout connect 10s
+        timeout client  1m
+        timeout server  1m
+
+      frontend mysql_front
+        bind *:{{ proxy_mysql_port }}
+        default_backend mysql_back
+
+      backend mysql_back
+        balance roundrobin
+        server master {{ master_ip }}:{{ backend_mysql_port }} check
+        server slave  {{ slave_ip }}:{{ backend_mysql_port }} check
+
+  notify: Restart HAProxy

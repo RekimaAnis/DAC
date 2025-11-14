@@ -1,0 +1,27 @@
+---
+- hosts: all
+  become: yes
+  roles:
+    - role: common
+
+- hosts: master
+  become: yes
+  roles:
+    - role: db_master
+
+- hosts: slave
+  become: yes
+  roles:
+    - role: db_slave
+
+- hosts: proxy
+  become: yes
+  roles:
+    - role: proxy
+
+- hosts: client
+  become: yes
+  roles:
+    - role: client
+
+

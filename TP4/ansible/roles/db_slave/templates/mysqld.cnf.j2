@@ -1,0 +1,10 @@
+[mysqld]
+server_id       = {{ server_id | default(2) }}
+read_only       = ON
+relay_log       = /var/log/mysql/mysql-relay-bin.log
+
+bind-address    = {{ mysql_bind_address }}
+port            = {{ mysql_port }}
+
+# idem skip-name-resolve si tu veux
+# {{ 'skip-name-resolve' if (mysql_skip_name_resolve | default(false)) else '# skip-name-resolve' }}

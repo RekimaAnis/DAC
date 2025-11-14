@@ -1,0 +1,5 @@
+proxy_ip: "172.28.101.76"
+proxy_mysql_port: 3306
+db_name: "appdb"
+app_user: "appuser"
+app_password: "App#2025!"

@@ -1,0 +1,17 @@
+---
+- name: Installer le client MySQL
+  ansible.builtin.apt:
+    name: mysql-client
+    state: present
+    update_cache: yes
+
+- name: Test de connexion via le proxy
+  ansible.builtin.shell: |
+    mysql -h {{ proxy_ip }} -P {{ proxy_mysql_port }} \
+          -u {{ app_user }} -p'{{ app_password }}' \
+          -e "SHOW DATABASES LIKE '{{ db_name }}';"
+  args:
+    executable: /bin/bash
+  register: mysql_test
+  changed_when: false
+  failed_when: mysql_test.rc != 0

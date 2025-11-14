@@ -1,0 +1,103 @@
+---
+# ======================= VALIDATION MASTER =======================
+- hosts: master
+  become: yes
+  tasks:
+    - name: Vérifier que MySQL écoute sur 3306 sur le master
+      ansible.builtin.shell: |
+        ss -lnt | awk '$4 ~ /:3306$/ {print}'
+      args:
+        executable: /bin/bash
+      register: master_3306
+      changed_when: false
+      failed_when: master_3306.stdout == ""
+
+    - name: Vérifier que la base appdb existe sur le master
+      ansible.builtin.shell: |
+        mysql -u root -p'{{ mysql_root_password }}' -NBe "SHOW DATABASES LIKE '{{ db_name }}';"
+      args:
+        executable: /bin/bash
+      register: master_db
+      changed_when: false
+      failed_when: master_db.stdout.strip() != "{{ db_name }}"
+
+    - name: Vérifier que l'utilisateur appuser@proxy existe
+      ansible.builtin.shell: |
+        mysql -u root -p'{{ mysql_root_password }}' -NBe "
+          SELECT COUNT(*) FROM mysql.user
+          WHERE user='{{ app_user }}'
+            AND host='{{ hostvars[groups['proxy'][0]].ansible_host | default(groups['proxy'][0]) }}';"
+      args:
+        executable: /bin/bash
+      register: master_appuser
+      changed_when: false
+      failed_when: master_appuser.stdout.strip() != "1"
+
+# ======================= VALIDATION SLAVE (RÉPLICATION) =======================
+- hosts: slave
+  become: yes
+  tasks:
+    - name: Vérifier que MySQL écoute sur 3306 sur le slave
+      ansible.builtin.shell: |
+        ss -lnt | awk '$4 ~ /:3306$/ {print}'
+      args:
+        executable: /bin/bash
+      register: slave_3306
+      changed_when: false
+      failed_when: slave_3306.stdout == ""
+
+    - name: Vérifier que la base appdb existe sur le slave
+      ansible.builtin.shell: |
+        mysql -u root -p'{{ mysql_root_password }}' -NBe "SHOW DATABASES LIKE '{{ db_name }}';"
+      args:
+        executable: /bin/bash
+      register: slave_db
+      changed_when: false
+      failed_when: slave_db.stdout.strip() != "{{ db_name }}"
+
+    - name: Vérifier l'état de la réplication (Replica_IO/SQL = Yes)
+      ansible.builtin.shell: |
+        mysql -u root -p'{{ mysql_root_password }}' -e "SHOW REPLICA STATUS\G" 2>/dev/null || \
+        mysql -u root -p'{{ mysql_root_password }}' -e "SHOW SLAVE STATUS\G"
+      args:
+        executable: /bin/bash
+      register: repl_status
+      changed_when: false
+      failed_when: >
+        (
+          "Slave_IO_Running: Yes" not in repl_status.stdout and
+          "Replica_IO_Running: Yes" not in repl_status.stdout
+        )
+        or
+        (
+          "Slave_SQL_Running: Yes" not in repl_status.stdout and
+          "Replica_SQL_Running: Yes" not in repl_status.stdout
+        )
+
+# ======================= VALIDATION PARE-FEU =======================
+- hosts: master,slave,proxy,client
+  become: yes
+  tasks:
+    - name: UFW doit être actif
+      ansible.builtin.shell: |
+        ufw status | head -n1
+      args:
+        executable: /bin/bash
+      register: ufw_status
+      changed_when: false
+      failed_when: "'Status: active' not in ufw_status.stdout"
+
+# ======================= VALIDATION PROXY + CONNECTIVITÉ =======================
+- hosts: client
+  become: yes
+  tasks:
+    - name: Test de connexion via le proxy (SELECT sur appdb)
+      ansible.builtin.shell: |
+        mysql -h {{ proxy_ip }} -P {{ proxy_mysql_port }} \
+              -u {{ app_user }} -p'{{ app_password }}' \
+              -NBe "SHOW DATABASES LIKE '{{ db_name }}';"
+      args:
+        executable: /bin/bash
+      register: client_test
+      changed_when: false
+      failed_when: client_test.stdout.strip() != "{{ db_name }}"
