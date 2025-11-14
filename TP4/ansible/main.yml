@@ -1,0 +1,189 @@
+---
+# ======================= PLAY 1 : COMMUN À TOUTES LES MACHINES =======================
+- hosts: all
+  become: yes
+  tasks:
+    - name: Mise à jour du système
+      ansible.builtin.apt:
+        update_cache: yes
+        upgrade: yes
+
+    - name: Installer UFW
+      ansible.builtin.apt:
+        name: ufw
+        state: present
+
+    - name: Autoriser SSH dans le pare-feu
+      community.general.ufw:
+        rule: allow
+        name: OpenSSH
+
+    - name: Activer le pare-feu (policy = deny)
+      community.general.ufw:
+        state: enabled
+        policy: deny
+
+
+# ======================= PLAY 2 : SERVEUR DB (MySQL) =======================
+- hosts: db
+  become: yes
+  vars:
+    client_ip: "{{ hostvars[groups['client'][0]].ansible_host | default(groups['client'][0]) }}"
+
+    mysql_root_username: "root"
+    mysql_root_password: "toor"
+    mysql_port: "3306"
+    mysql_bind_address: "0.0.0.0"
+    mysql_skip_name_resolve: false
+
+    mysql_conf_file: "/etc/mysql/mysql.conf.d/mysqld.cnf"
+    mysql_service_name: "mysql"
+    mysql_socket: "/var/run/mysqld/mysqld.sock"
+
+    db_name: "appdb"
+    app_user: "appuser"
+    app_password: "App#2025!"
+  tasks:
+    - name: Installer MySQL serveur + driver Python (PyMySQL)
+      ansible.builtin.apt:
+        name:
+          - mysql-server
+          - python3-pymysql
+        state: present
+        update_cache: yes
+
+    - name: S'assurer que MySQL démarre et est activé
+      ansible.builtin.service:
+        name: "{{ mysql_service_name }}"
+        state: started
+        enabled: yes
+
+    - name: Configurer bind-address
+      ansible.builtin.lineinfile:
+        path: "{{ mysql_conf_file }}"
+        regexp: '^bind-address\s*='
+        line: "bind-address = {{ mysql_bind_address }}"
+        backup: yes
+      notify: Restart MySQL
+
+    - name: Désactiver skip-name-resolve 
+      ansible.builtin.lineinfile:
+        path: "{{ mysql_conf_file }}"
+        regexp: '^skip-name-resolve'
+        line: "{% if mysql_skip_name_resolve %}skip-name-resolve{% else %}# skip-name-resolve{% endif %}"
+        backup: yes
+      notify: Restart MySQL
+
+    - name: Ouvrir 3306 uniquement pour l'hôte client
+      community.general.ufw:
+        rule: allow
+        port: "3306"
+        proto: tcp
+        src: "{{ client_ip }}"
+
+    - name: répertoire mysql-files existe et est accessible
+      ansible.builtin.file:
+        path: /var/lib/mysql-files
+        state: directory
+        owner: mysql
+        group: mysql
+        mode: "0750"
+
+    - name: Créer l'init_file SQL (dans /var/lib/mysql-files)
+      ansible.builtin.copy:
+        dest: /var/lib/mysql-files/mysql-init.sql
+        owner: mysql
+        group: mysql
+        mode: "0600"
+        content:
+          ALTER USER 'root'@'localhost'
+            IDENTIFIED WITH mysql_native_password BY '{{ mysql_root_password }}';
+          FLUSH PRIVILEGES;
+
+    - name: Déposer la conf pour activer init_file
+      ansible.builtin.copy:
+        dest: /etc/mysql/mysql.conf.d/zzz-initfile.cnf
+        owner: root
+        group: root
+        mode: "0644"
+        content: |
+          [mysqld]
+          init_file=/var/lib/mysql-files/mysql-init.sql
+
+    - name: Redémarrer MySQL pour exécuter l'init_file
+      ansible.builtin.service:
+        name: "{{ mysql_service_name }}"
+        state: restarted
+
+    - name: Vérifier que le login root avec mot de passe fonctionne désormais
+      ansible.builtin.shell: |
+        mysql -u root -p'{{ mysql_root_password }}' -NBe "SELECT 1;"
+      args:
+        executable: /bin/bash
+      register: check_root_after_init
+      changed_when: false
+      failed_when: check_root_after_init.rc != 0
+
+    - name: Retirer la conf init_file (nettoyage)
+      ansible.builtin.file:
+        path: /etc/mysql/mysql.conf.d/zzz-initfile.cnf
+        state: absent
+
+    - name: Supprimer l'init_file SQL (sécurité)
+      ansible.builtin.file:
+        path: /var/lib/mysql-files/mysql-init.sql
+        state: absent
+
+    - name: Redémarrer MySQL en mode normal après nettoyage
+      ansible.builtin.service:
+        name: "{{ mysql_service_name }}"
+        state: restarted
+
+
+    - name: Garantir root avec mdp + plugin mysql_native_password
+      community.mysql.mysql_user:
+        name: "{{ mysql_root_username }}"
+        host: "localhost"
+        password: "{{ mysql_root_password }}"
+        login_user: "root"
+        login_password: "{{ mysql_root_password }}"
+        login_unix_socket: "{{ mysql_socket }}"
+        priv: "*.*:ALL,GRANT"
+        state: present
+        plugin: "mysql_native_password"
+
+    - name: Créer la base applicative
+      community.mysql.mysql_db:
+        name: "{{ db_name }}"
+        state: present
+        login_user: "root"
+        login_password: "{{ mysql_root_password }}"
+        login_unix_socket: "{{ mysql_socket }}"
+
+    - name: Créer l'utilisateur applicatif pour le client (connexion distante)
+      community.mysql.mysql_user:
+        name: "{{ app_user }}"
+        password: "{{ app_password }}"
+        host: "{{ client_ip }}"
+        priv: "{{ db_name }}.*:ALL"
+        state: present
+        login_user: "root"
+        login_password: "{{ mysql_root_password }}"
+        login_unix_socket: "{{ mysql_socket }}"
+
+  handlers:
+    - name: Restart MySQL
+      ansible.builtin.service:
+        name: "{{ mysql_service_name }}"
+        state: restarted
+
+
+# ======================= PLAY 3 : MACHINE CLIENT =======================
+- hosts: client
+  become: yes
+  tasks:
+    - name: Installer le client MySQL
+      ansible.builtin.apt:
+        name: mysql-client
+        state: present
+        update_cache: yes
