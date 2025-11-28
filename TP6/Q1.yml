@@ -1,0 +1,27 @@
+---
+- name: Q1 - Installer Docker et Minikube
+  hosts: all
+  become: true
+  gather_facts: true
+
+  tasks:
+    - name: Installer Docker
+      ansible.builtin.apt:
+        name: docker.io
+        state: present
+        update_cache: yes
+      when: ansible_facts.os_family == "Debian"
+
+    - name: Ajouter l'utilisateur Ansible au groupe docker
+      ansible.builtin.user:
+        name: "{{ ansible_user_id }}"
+        groups: docker
+        append: true
+
+    - name: Télécharger et installer minikube (curl + install + rm)
+      ansible.builtin.shell: |
+        curl -LO https://github.com/kubernetes/minikube/releases/latest/download/minikube-linux-amd64
+        install minikube-linux-amd64 /usr/local/bin/minikube
+        rm minikube-linux-amd64
+      args:
+        creates: /usr/local/bin/minikube
