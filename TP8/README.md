@@ -13,14 +13,6 @@ Déployer une architecture PostgreSQL hautement disponible sur Kubernetes avec :
 
 ---
 
-## Prérequis
-- Cluster Kubernetes fonctionnel
-- CNI Calico opérationnel
-- kubectl configuré
-- Namespace dédié : tp8
-
----
-
 # Question 1 — Déploiement primaire + réplicas résilients
 
 ## 1. Namespace
@@ -64,6 +56,9 @@ kubectl -n tp8 exec -it postgres-primary-0 -- \
 psql -U app -d appdb -c "CREATE TABLE resil(id SERIAL PRIMARY KEY, msg TEXT);"
 ```
 
+![](Q1/image.png)
+![](Q1/image2.png)
+
 ---
 
 # Question 2 — Failover
@@ -91,6 +86,25 @@ kubectl -n tp8 patch svc postgres-rw --type='json' -p='[
 kubectl -n tp8 exec -it postgres-replica-0 -- \
 psql -U app -d appdb -c "INSERT INTO resil(msg) VALUES ('after-failover');"
 ```
+
+## Ou avec failover.sh
+```bash
+chmod +x failover.sh
+./failover.sh
+```
+
+```bash
+kubectl -n tp8 exec -it postgres-primary-0 -- psql -U app -d appdb -c "CREATE TABLE resil(id SERIAL PRIMARY KEY, msg TEXT);"
+kubectl -n tp8 exec -it postgres-primary-0 -- psql -U app -d appdb -c "INSERT INTO resil(msg) VALUES ('before');"
+./failover.sh
+kubectl -n tp8 exec -it postgres-replica-0 -- psql -U app -d appdb -c "INSERT INTO resil(msg) VALUES ('after');"
+```
+
+![](Q2/image.png)
+![](Q2/image0.png)
+![](Q2/image1.png)
+![](Q2/image2.png)
+![](Q2/image3.png)
 
 ---
 
