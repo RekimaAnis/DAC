@@ -1,0 +1,12 @@
+clouds:
+  openstack_ulille:
+    auth:
+      auth_url: http://cloud.univ-lille.fr:5000/v3/
+      username: "anis.rekima.etu"
+      password: "Signes23032004$"
+      project_name: "anis.rekima.etu"
+      project_id: "948fb3301d314df08c2fb0417dd379ee"
+      user_domain_name: "Default"
+    region_name: "RegionOne"
+    interface: "public"
+    identity_api_version: 3

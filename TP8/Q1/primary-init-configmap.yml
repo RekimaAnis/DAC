@@ -1,0 +1,12 @@
+apiVersion: v1
+kind: Secret
+metadata:
+  name: pg-secret
+  namespace: tp8
+type: Opaque
+stringData:
+  POSTGRES_USER: "app"
+  POSTGRES_PASSWORD: "app_pass"
+  POSTGRES_DB: "appdb"
+  REPL_USER: "replicator"
+  REPL_PASSWORD: "repl_pass"

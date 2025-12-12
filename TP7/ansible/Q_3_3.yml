@@ -1,0 +1,47 @@
+---
+- name: "3.3 - Lancement du cluster (control-plane) + plugin reseau"
+  hosts: k8s_control_plane
+  become: true
+  gather_facts: true
+
+  vars:
+    # demandé par l'énoncé si on utilise flannel
+    pod_network_cidr: "10.244.0.0/16"
+    k8s_user: "debian"
+    k8s_user_home: "/home/debian"
+    flannel_manifest_url: "https://raw.githubusercontent.com/flannel-io/flannel/master/Documentation/kube-flannel.yml"
+
+  tasks:
+    - name: "Vérifier si le cluster est déjà initialisé"
+      ansible.builtin.stat:
+        path: /etc/kubernetes/admin.conf
+      register: adminconf
+
+    - name: "kubeadm init (avec pod-network-cidr pour flannel)"
+      ansible.builtin.command: >
+        kubeadm init
+        --pod-network-cidr={{ pod_network_cidr }}
+      when: not adminconf.stat.exists
+
+    - name: "Créer le dossier kubeconfig pour l'utilisateur debian"
+      ansible.builtin.file:
+        path: "{{ k8s_user_home }}/.kube"
+        state: directory
+        owner: "{{ k8s_user }}"
+        group: "{{ k8s_user }}"
+        mode: "0700"
+
+    - name: "Copier admin.conf vers le kubeconfig de debian"
+      ansible.builtin.copy:
+        src: /etc/kubernetes/admin.conf
+        dest: "{{ k8s_user_home }}/.kube/config"
+        owner: "{{ k8s_user }}"
+        group: "{{ k8s_user }}"
+        mode: "0600"
+        remote_src: true
+
+    - name: "Déployer Flannel (plugin réseau)"
+      ansible.builtin.command: >
+        sudo -u {{ k8s_user }} kubectl apply -f {{ flannel_manifest_url }}
+      when: not adminconf.stat.exists
+      changed_when: true

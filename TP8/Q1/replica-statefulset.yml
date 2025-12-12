@@ -1,0 +1,100 @@
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: postgres-replica
+  namespace: tp8
+spec:
+  serviceName: postgres-replica-headless
+  replicas: 2
+  selector:
+    matchLabels:
+      app: postgres-replica
+  template:
+    metadata:
+      labels:
+        app: postgres-replica
+    spec:
+      initContainers:
+        - name: bootstrap-replica
+          image: postgres:16
+          env:
+            - name: REPL_USER
+              valueFrom:
+                secretKeyRef:
+                  name: pg-secret
+                  key: REPL_USER
+            - name: REPL_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: pg-secret
+                  key: REPL_PASSWORD
+          command:
+            - bash
+            - -ceu
+            - |
+              if [ -s /var/lib/postgresql/data/PG_VERSION ]; then
+                echo "Data dir already initialized, skipping basebackup."
+                exit 0
+              fi
+
+              echo "Waiting for primary..."
+              until pg_isready -h postgres-rw.tp8.svc.cluster.local -p 5432; do
+                sleep 2
+              done
+
+              export PGPASSWORD="${REPL_PASSWORD}"
+              echo "Running pg_basebackup..."
+              pg_basebackup \
+                -h postgres-rw.tp8.svc.cluster.local \
+                -p 5432 \
+                -U "${REPL_USER}" \
+                -D /var/lib/postgresql/data \
+                -Fp -Xs -P -R
+
+              echo "Optional: replica tuning"
+              cat >> /var/lib/postgresql/data/postgresql.conf <<'EOF'
+              hot_standby = on
+              EOF
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+
+      containers:
+        - name: postgres
+          image: postgres:16
+          ports:
+            - containerPort: 5432
+              name: pg
+          envFrom:
+            - secretRef:
+                name: pg-secret
+          env:
+            # Empêche postgres de tenter initdb (car déjà fait via basebackup)
+            - name: POSTGRES_INITDB_ARGS
+              value: "--auth-host=md5"
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: 5Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres-replica-headless
+  namespace: tp8
+spec:
+  clusterIP: None
+  selector:
+    app: postgres-replica
+  ports:
+    - name: pg
+      port: 5432
+      targetPort: 5432

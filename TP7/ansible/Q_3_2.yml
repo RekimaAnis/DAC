@@ -1,0 +1,80 @@
+---
+- name: "3.2 - Initialiser le control-plane (kubeadm init)"
+  hosts: k8s_control_plane
+  become: true
+  gather_facts: true
+
+  vars:
+    # Pod CIDR classique pour Calico
+    pod_network_cidr: "192.168.0.0/16"
+
+    # User sur lequel on met le kubeconfig (adapte si besoin)
+    k8s_user: "debian"
+    k8s_user_home: "/home/debian"
+
+    # Manifeste CNI Calico (simple et standard)
+    calico_manifest_url: "https://raw.githubusercontent.com/projectcalico/calico/v3.27.3/manifests/calico.yaml"
+
+  tasks:
+    - name: "Vérifier si le cluster est déjà initialisé"
+      ansible.builtin.stat:
+        path: /etc/kubernetes/admin.conf
+      register: adminconf
+
+    - name: "Initialiser le cluster (kubeadm init)"
+      ansible.builtin.command: >
+        kubeadm init
+        --pod-network-cidr={{ pod_network_cidr }}
+      when: not adminconf.stat.exists
+      register: kubeadm_init
+
+    - name: "Créer le dossier .kube pour l'utilisateur"
+      ansible.builtin.file:
+        path: "{{ k8s_user_home }}/.kube"
+        state: directory
+        owner: "{{ k8s_user }}"
+        group: "{{ k8s_user }}"
+        mode: "0700"
+
+    - name: "Copier admin.conf en kubeconfig user"
+      ansible.builtin.copy:
+        src: /etc/kubernetes/admin.conf
+        dest: "{{ k8s_user_home }}/.kube/config"
+        owner: "{{ k8s_user }}"
+        group: "{{ k8s_user }}"
+        mode: "0600"
+        remote_src: true
+
+    - name: "Installer le CNI (Calico) si pas déjà fait"
+      ansible.builtin.command: >
+        sudo -u {{ k8s_user }} kubectl apply -f {{ calico_manifest_url }}
+      when: not adminconf.stat.exists
+      changed_when: true
+
+    - name: "Récupérer la commande join"
+      ansible.builtin.command: kubeadm token create --print-join-command
+      register: join_cmd
+      changed_when: false
+
+    - name: "Exposer la commande join aux autres hosts"
+      ansible.builtin.set_fact:
+        k8s_join_command: "{{ join_cmd.stdout }}"
+
+- name: "3.2 - Faire rejoindre les workers"
+  hosts: k8s_workers
+  become: true
+  gather_facts: true
+
+  tasks:
+    - name: "Vérifier si le worker a déjà rejoint le cluster"
+      ansible.builtin.stat:
+        path: /etc/kubernetes/kubelet.conf
+      register: kubeletconf
+
+    - name: "Récupérer la commande join depuis le control-plane"
+      ansible.builtin.set_fact:
+        join_command: "{{ hostvars[groups['k8s_control_plane'][0]].k8s_join_command }}"
+
+    - name: "Join du worker au cluster"
+      ansible.builtin.command: "{{ join_command }} --ignore-preflight-errors=all"
+      when: not kubeletconf.stat.exists

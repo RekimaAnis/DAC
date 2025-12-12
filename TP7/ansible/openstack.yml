@@ -1,0 +1,13 @@
+---
+plugin: openstack.cloud.openstack
+cloud: openstack_ulille
+
+legacy_groups: false
+
+groups:
+  k8s: '"anis-k8s" in inventory_hostname'
+  k8s_control_plane: '"control" in inventory_hostname'
+  k8s_workers: '"worker" in inventory_hostname'
+
+compose:
+  ansible_user: "'debian'"
