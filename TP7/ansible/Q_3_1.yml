@@ -16,7 +16,6 @@
         update_cache: true
         cache_valid_time: 3600
 
-    # --- Swap OFF (kubeadm exige swap désactivé)
     - name: "Désactiver le swap immédiatement"
       ansible.builtin.command: swapoff -a
       changed_when: false
@@ -27,7 +26,6 @@
         regexp: '^(\S+\s+\S+\s+swap\s+.+)$'
         replace: '# \1'
 
-    # --- Modules kernel nécessaires
     - name: "Charger les modules kernel nécessaires"
       ansible.builtin.copy:
         dest: /etc/modules-load.d/k8s.conf
@@ -43,7 +41,6 @@
         - br_netfilter
       changed_when: false
 
-    # --- Sysctl pour Kubernetes
     - name: "Configurer sysctl pour Kubernetes"
       ansible.builtin.copy:
         dest: /etc/sysctl.d/k8s.conf
@@ -57,7 +54,6 @@
       ansible.builtin.command: sysctl --system
       changed_when: false
 
-    # --- Installer containerd
     - name: "Installer containerd"
       ansible.builtin.apt:
         name:
@@ -93,7 +89,6 @@
         state: restarted
         enabled: true
 
-    # --- Installer Kubernetes (kubelet/kubeadm/kubectl)
     - name: "Installer dépendances APT"
       ansible.builtin.apt:
         name:
@@ -109,7 +104,6 @@
         state: directory
         mode: "0755"
 
-    # Dépôt Kubernetes (nouvelle méthode pkgs.k8s.io)
     - name: "Ajouter la clé Kubernetes (pkgs.k8s.io)"
       ansible.builtin.shell: |
         set -e

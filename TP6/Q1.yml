@@ -4,12 +4,23 @@
   become: true
   gather_facts: true
 
+  vars:
+    minikube_url: "https://github.com/kubernetes/minikube/releases/latest/download/minikube-linux-amd64"
+    minikube_dest: "/usr/local/bin/minikube"
+
   tasks:
-    - name: Installer Docker
+    - name: Installer Docker (Debian/Ubuntu)
       ansible.builtin.apt:
         name: docker.io
         state: present
         update_cache: yes
+      when: ansible_facts.os_family == "Debian"
+
+    - name: Démarrer et activer Docker
+      ansible.builtin.service:
+        name: docker
+        state: started
+        enabled: true
       when: ansible_facts.os_family == "Debian"
 
     - name: Ajouter l'utilisateur Ansible au groupe docker
@@ -18,10 +29,22 @@
         groups: docker
         append: true
 
-    - name: Télécharger et installer minikube (curl + install + rm)
-      ansible.builtin.shell: |
-        curl -LO https://github.com/kubernetes/minikube/releases/latest/download/minikube-linux-amd64
-        install minikube-linux-amd64 /usr/local/bin/minikube
-        rm minikube-linux-amd64
-      args:
-        creates: /usr/local/bin/minikube
+    - name: Reset de la connexion SSH (prise en compte du groupe docker)
+      ansible.builtin.meta: reset_connection
+
+    - name: Télécharger minikube
+      ansible.builtin.get_url:
+        url: "{{ minikube_url }}"
+        dest: "/tmp/minikube-linux-amd64"
+        mode: "0755"
+
+    - name: Installer minikube
+      ansible.builtin.copy:
+        src: "/tmp/minikube-linux-amd64"
+        dest: "{{ minikube_dest }}"
+        remote_src: true
+        mode: "0755"
+
+    - name: Vérifier minikube
+      ansible.builtin.command: "{{ minikube_dest }} version"
+      changed_when: false

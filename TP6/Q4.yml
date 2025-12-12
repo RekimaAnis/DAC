@@ -5,9 +5,9 @@ metadata:
 spec:
   type: NodePort
   selector:
-    app: pg-auto          # doit matcher les labels du Deployment Q3
+    app: pg-auto          
   ports:
     - name: postgres
-      port: 5432          # port logique dans le cluster
-      targetPort: 5432    # port du conteneur Postgres
-      nodePort: 32345     # port exposé sur le nœud minikube
+      port: 5432          
+      targetPort: 5432    
+      nodePort: 32345     

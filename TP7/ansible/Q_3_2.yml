@@ -5,14 +5,11 @@
   gather_facts: true
 
   vars:
-    # Pod CIDR classique pour Calico
     pod_network_cidr: "192.168.0.0/16"
 
-    # User sur lequel on met le kubeconfig (adapte si besoin)
     k8s_user: "debian"
     k8s_user_home: "/home/debian"
 
-    # Manifeste CNI Calico (simple et standard)
     calico_manifest_url: "https://raw.githubusercontent.com/projectcalico/calico/v3.27.3/manifests/calico.yaml"
 
   tasks:
